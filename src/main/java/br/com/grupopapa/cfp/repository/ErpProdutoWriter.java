@@ -123,13 +123,27 @@ public class ErpProdutoWriter {
         }
     }
 
+    /**
+     * NBM = campo NCM da rotina 203 (8 digitos). E por ele que o WinThor acha a tributacao de
+     * entrada (rotina 212) e a de saida - sem ele a 220 recusa o item com "Nao existe tributacao
+     * entrada". Vem do CODNCMEX ("76169900." = NCM + "." + EX) ou da classificacao fiscal.
+     */
+    static String nbm(ProdutoErp e) {
+        for (String fonte : new String[]{e.getCodNcmEx(), e.getClassificacaoFiscal()}) {
+            if (fonte == null) continue;
+            String ncm = fonte.split("\\.")[0].replaceAll("\\D", "");
+            if (ncm.length() == 8) return ncm;
+        }
+        return null;
+    }
+
     private void inserirProduto(Long codProd, ProdutoErp e, Fornecedor fornecedor, Long matricula) {
         String sql = """
             INSERT INTO PCPRODUT (
                  CODPROD, CODFILIAL, DESCRICAO, CODMARCA, CODFORNEC, CODEPTO, CODSEC
                , EMBALAGEM, UNIDADE, QTUNIT, UNIDADEMASTER, QTUNITCX, MULTIPLO, MULTIPLOCOMPRAS
                , PESOLIQ, PESOBRUTO
-               , CLASSIFICFISCAL, CODNCMEX, CODAUXILIAR, GTINCODAUXILIAR, CODFAB
+               , CLASSIFICFISCAL, CODNCMEX, NBM, CODAUXILIAR, GTINCODAUXILIAR, CODFAB
                , SUGVENDA, PCOMEXT1, PCOMINT1, PCOMREP1
                , REVENDA, TEMREPOS, CESTABASICALEGIS, ACEITAVENDAFRACAO, ENVIAINFTECNICANFE
                , ENVIAECOMMERCE, USAWMS, TIPOCARGAPRODUTO, LOCALSEPARACAO, NATUREZAPRODUTO
@@ -140,7 +154,7 @@ public class ErpProdutoWriter {
                  ?, ?, ?, ?, ?, ?, ?
                , ?, ?, ?, ?, ?, ?, ?
                , ?, ?
-               , ?, ?, ?, ?, ?
+               , ?, ?, ?, ?, ?, ?
                , ?, ?, ?, ?
                , ?, ?, ?, ?, ?
                , ?, ?, ?, ?, ?
@@ -155,7 +169,7 @@ public class ErpProdutoWriter {
                 e.getEmbalagem(), e.getUnidade(), e.getQtUnit(), e.getUnidadeMaster(),
                 e.getQtUnitCx(), e.getMultiplo(), e.getMultiploCompras(),
                 e.getPesoLiq(), e.getPesoBruto(),
-                e.getClassificacaoFiscal(), e.getCodNcmEx(), codigoBarras(e.getCodAuxiliar()),
+                e.getClassificacaoFiscal(), e.getCodNcmEx(), nbm(e), codigoBarras(e.getCodAuxiliar()),
                 e.getGtinCodAuxiliar(), e.getCodFab(),
                 e.getSugVenda(), e.getPComExt1(), e.getPComInt1(), e.getPComRep1(),
                 e.getRevenda(), e.getTemRepos(), e.getCestaBasicaLegis(),
