@@ -19,10 +19,36 @@ public class ImpressaoPedidoController {
 
     private final ErpPedidoImpressaoRepository erp;
     private final SugestaoCompraService sugestaoService;
+    private final ErpEstoqueAnaliseRepository estoque;
+    private final br.com.grupopapa.cfp.service.PedidoCompraService compraService;
 
-    public ImpressaoPedidoController(ErpPedidoImpressaoRepository erp, SugestaoCompraService sugestaoService) {
+    public ImpressaoPedidoController(ErpPedidoImpressaoRepository erp, SugestaoCompraService sugestaoService,
+                                     ErpEstoqueAnaliseRepository estoque,
+                                     br.com.grupopapa.cfp.service.PedidoCompraService compraService) {
         this.erp = erp;
         this.sugestaoService = sugestaoService;
+        this.estoque = estoque;
+        this.compraService = compraService;
+    }
+
+    /**
+     * Estoque disponivel e pedidos de compra pendentes no WinThor, somando as filiais de compra
+     * do portal (CFP_ERP_COMPRA_FILIAIS), para a impressao da analise da sugestao (admin).
+     */
+    @GetMapping("/api/admin/systock/estoque")
+    @Operation(summary = "Estoque disponivel e pedidos pendentes por produto (analise da sugestao)")
+    public Map<String, Object> estoqueParaAnalise(
+            @org.springframework.web.bind.annotation.RequestParam("codprod") java.util.List<Long> codigos) {
+        java.util.List<br.com.grupopapa.cfp.repository.ErpCompraRepository.Filial> filiais;
+        try {
+            filiais = compraService.filiais();
+        } catch (RuntimeException e) {
+            filiais = java.util.List.of();
+        }
+        java.util.List<String> codFiliais = filiais.stream().map(f -> f.codigo()).toList();
+        return Map.of(
+                "filiais", filiais.stream().map(f -> f.codigo() + " - " + f.nome()).toList(),
+                "itens", estoque.estoque(codigos, codFiliais));
     }
 
     /** Pedido do WinThor gerado a partir de um pedido do portal (fornecedor dono ou admin). */
