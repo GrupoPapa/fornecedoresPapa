@@ -38,6 +38,7 @@ public class AuthController {
     @GetMapping("/me")
     @Operation(summary = "Dados do usuario autenticado")
     public UsuarioResponse me() {
-        return UsuarioResponse.de(UsuarioLogado.obter().getUsuario());
+        UsuarioAutenticado logado = UsuarioLogado.obter();
+        return UsuarioResponse.de(logado.getUsuario(), logado.getFornecedor());
     }
 }

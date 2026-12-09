@@ -16,5 +16,7 @@ public record UsuarioRequest(
         /** Envia os dados de acesso para o e-mail informado (padrao: true). */
         Boolean enviarEmail,
         /** So para ADMIN: aprova os pedidos de compra como diretoria. Nulo = nao altera. */
-        Boolean aprovaDiretoria) {
+        Boolean aprovaDiretoria,
+        /** So para FORNECEDOR: outros CNPJs (ids de fornecedor) que o usuario pode acessar. Nulo = nao altera. */
+        java.util.List<Long> fornecedoresAdicionais) {
 }

@@ -73,7 +73,7 @@ public class FarService {
         if (logado.isAdmin()) {
             return;
         }
-        Fornecedor f = logado.getUsuario().getFornecedor();
+        Fornecedor f = logado.getFornecedor();
         if (f == null || !f.isFarHabilitado()) {
             throw new AccessDeniedException("Controle de avarias nao liberado para este fornecedor.");
         }

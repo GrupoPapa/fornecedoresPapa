@@ -20,12 +20,19 @@ public class UsuarioDetailsService implements UserDetailsService {
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
+        return carregar(email, null);
+    }
+
+    /** Carrega o usuario ja com o CNPJ escolhido no portal (se for um dos vinculados a ele). */
+    @Transactional(readOnly = true)
+    public UsuarioAutenticado carregar(String email, Long fornecedorIdEscolhido) {
         Usuario usuario = usuarioRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new UsernameNotFoundException("Usuario ou senha invalidos"));
-        // forca a carga do fornecedor dentro da transacao (associacao LAZY)
+        // forca a carga dos fornecedores dentro da transacao
         if (usuario.getFornecedor() != null) {
             usuario.getFornecedor().getRazaoSocial();
         }
-        return new UsuarioAutenticado(usuario);
+        usuario.getFornecedoresAdicionais().forEach(f -> f.getRazaoSocial());
+        return new UsuarioAutenticado(usuario, fornecedorIdEscolhido);
     }
 }

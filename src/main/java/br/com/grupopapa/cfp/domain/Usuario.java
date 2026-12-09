@@ -2,6 +2,12 @@ package br.com.grupopapa.cfp.domain;
 
 import jakarta.persistence.*;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 
 @Entity
 @Table(name = "CFP_USUARIO")
@@ -16,6 +22,13 @@ public class Usuario {
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "FORNECEDOR_ID")
     private Fornecedor fornecedor;
+
+    /** Outros CNPJs que o usuario pode acessar, alem do principal (script 22). */
+    @ManyToMany(fetch = FetchType.EAGER)
+    @JoinTable(name = "CFP_USUARIO_FORNECEDOR",
+            joinColumns = @JoinColumn(name = "USUARIO_ID"),
+            inverseJoinColumns = @JoinColumn(name = "FORNECEDOR_ID"))
+    private Set<Fornecedor> fornecedoresAdicionais = new LinkedHashSet<>();
 
     @Column(name = "NOME", nullable = false, length = 150)
     private String nome;
@@ -65,6 +78,22 @@ public class Usuario {
     public void setId(Long id) { this.id = id; }
     public Fornecedor getFornecedor() { return fornecedor; }
     public void setFornecedor(Fornecedor fornecedor) { this.fornecedor = fornecedor; }
+    public Set<Fornecedor> getFornecedoresAdicionais() { return fornecedoresAdicionais; }
+    public void setFornecedoresAdicionais(Set<Fornecedor> f) { this.fornecedoresAdicionais = f; }
+
+    /** Principal primeiro e depois os adicionais (por razao social), sem repetir. */
+    public List<Fornecedor> fornecedoresPermitidos() {
+        List<Fornecedor> r = new ArrayList<>();
+        if (fornecedor != null) r.add(fornecedor);
+        if (fornecedoresAdicionais != null) {
+            fornecedoresAdicionais.stream()
+                    .filter(f -> fornecedor == null || !Objects.equals(f.getId(), fornecedor.getId()))
+                    .sorted(Comparator.comparing(f -> f.getRazaoSocial() == null ? "" : f.getRazaoSocial()))
+                    .forEach(r::add);
+        }
+        return r;
+    }
+
     public String getNome() { return nome; }
     public void setNome(String nome) { this.nome = nome; }
     public String getEmail() { return email; }

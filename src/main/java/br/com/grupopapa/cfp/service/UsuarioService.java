@@ -123,8 +123,21 @@ public class UsuarioService {
             }
             Fornecedor fornecedor = fornecedorService.buscar(request.fornecedorId());
             u.setFornecedor(fornecedor);
+            if (request.fornecedoresAdicionais() != null) {
+                java.util.Set<Fornecedor> adicionais = new java.util.LinkedHashSet<>();
+                for (Long id : request.fornecedoresAdicionais()) {
+                    if (id != null && !id.equals(fornecedor.getId())) {
+                        adicionais.add(fornecedorService.buscar(id));
+                    }
+                }
+                u.getFornecedoresAdicionais().clear();
+                u.getFornecedoresAdicionais().addAll(adicionais);
+            } else {
+                u.getFornecedoresAdicionais().removeIf(f -> f.getId().equals(fornecedor.getId()));
+            }
         } else {
             u.setFornecedor(null);
+            u.getFornecedoresAdicionais().clear();
         }
     }
 

@@ -35,7 +35,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String token = header.substring(7);
             if (jwtService.valido(token)) {
                 try {
-                    UserDetails userDetails = usuarioDetailsService.loadUserByUsername(jwtService.extrairEmail(token));
+                    UserDetails userDetails = usuarioDetailsService.carregar(
+                            jwtService.extrairEmail(token), fornecedorEscolhido(request));
                     if (userDetails.isEnabled()) {
                         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                                 userDetails, null, userDetails.getAuthorities());
@@ -48,5 +49,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    /** CNPJ escolhido no seletor do portal (cabecalho X-Fornecedor-Id); validado em UsuarioAutenticado. */
+    private static Long fornecedorEscolhido(HttpServletRequest request) {
+        String v = request.getHeader("X-Fornecedor-Id");
+        if (v == null || v.isBlank()) return null;
+        try {
+            return Long.valueOf(v.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

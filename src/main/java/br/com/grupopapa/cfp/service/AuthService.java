@@ -83,7 +83,8 @@ public class AuthService {
         UsuarioAutenticado autenticado = (UsuarioAutenticado) auth.getPrincipal();
         Usuario usuario = usuarioRepository.findById(autenticado.getId()).orElseThrow();
 
-        if (usuario.getFornecedor() != null && !Boolean.TRUE.equals(usuario.getFornecedor().getAtivo())) {
+        if (usuario.getFornecedor() != null && usuario.fornecedoresPermitidos().stream()
+                .noneMatch(f -> Boolean.TRUE.equals(f.getAtivo()))) {
             throw new NegocioException("Fornecedor inativo. Procure o administrador.");
         }
 
