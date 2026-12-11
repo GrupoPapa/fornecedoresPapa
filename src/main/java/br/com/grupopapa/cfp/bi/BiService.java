@@ -20,6 +20,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -75,7 +76,7 @@ public class BiService {
         r.put("farHabilitado", far);
         r.put("cotacoes", bloco("cotacoes", avisos, () -> cotacoes(f)));
         r.put("systock", systockPendentes(logado, forn, avisos));
-        if (forn != null) r.put("verba", verba(forn, inicio, avisos));
+        // verbas: agora no painel proprio (/api/bi/verbas - VerbaPainelService, regra D - C da 1809)
         r.put("produtos", bloco("produtos", avisos, () -> produtos(f)));
         r.put("compras", bloco("pedidos de compra", avisos, () -> compras(f)));
         r.put("mensal", bloco("evolucao mensal", avisos, () -> mensal(f, far)));
@@ -169,6 +170,98 @@ public class BiService {
             avisos.add("Não foi possível consultar as sugestões do Systock agora.");
         }
         return r;
+    }
+
+    /** Totais de verba (mesmas regras do painel do fornecedor). */
+    private static final class AcumVerba {
+        BigDecimal aReceber = BigDecimal.ZERO, vencendo = BigDecimal.ZERO, mercadoria = BigDecimal.ZERO,
+                vencida = BigDecimal.ZERO, lancada = BigDecimal.ZERO;
+        int aApurar, comSaldo;
+
+        void somar(ErpVerbaRepository.Verba v, LocalDate hoje, LocalDate em30, LocalDate desde) {
+            if (v.emissao() != null && !v.emissao().isBefore(desde) && v.valor() != null) lancada = lancada.add(v.valor());
+            boolean venceu = v.vencimento() != null && v.vencimento().isBefore(hoje);
+            if (v.aApurar()) {
+                if (!venceu) aApurar++;
+                return;
+            }
+            BigDecimal saldo = v.saldo();
+            if (saldo == null || saldo.compareTo(new BigDecimal("0.01")) < 0) return;
+            comSaldo++;
+            if (venceu) {
+                vencida = vencida.add(saldo);
+                return;
+            }
+            aReceber = aReceber.add(saldo);
+            if (v.vencimento() != null && !v.vencimento().isAfter(em30)) vencendo = vencendo.add(saldo);
+            if (mercadoria(v.formaPgto())) mercadoria = mercadoria.add(saldo);
+        }
+
+        Map<String, Object> mapa() {
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("saldoAReceber", aReceber);
+            r.put("vencendo30Dias", vencendo);
+            r.put("emMercadoria", mercadoria);
+            r.put("vencida", vencida);
+            r.put("aApurar", aApurar);
+            r.put("verbasComSaldo", comSaldo);
+            r.put("lancadaPeriodo", lancada);
+            return r;
+        }
+    }
+
+    /** Admin, visao geral: verbas em aberto de todos os fornecedores ativos do portal (com os grupos). */
+    private Map<String, Object> verbaGeral(Timestamp inicio, List<String> avisos) {
+        try {
+            Map<Long, Fornecedor> porCodigo = new LinkedHashMap<>();
+            for (Fornecedor fo : fornecedorRepository.findAll()) {
+                if (Boolean.TRUE.equals(fo.getAtivo()) && fo.getCodFornecedorErp() != null) {
+                    porCodigo.putIfAbsent(fo.getCodFornecedorErp(), fo);
+                }
+            }
+            if (porCodigo.isEmpty()) return null;
+            // codigo -> principal do grupo; e principal -> fornecedor do portal (um por grupo, sem contar duas vezes)
+            Map<Long, Long> grupo = verbas.grupos(porCodigo.keySet());
+            Map<Long, Fornecedor> portalPorPrincipal = new LinkedHashMap<>();
+            porCodigo.forEach((cod, fo) -> portalPorPrincipal.putIfAbsent(grupo.getOrDefault(cod, cod), fo));
+            List<Long> todos = new ArrayList<>(grupo.keySet());
+            porCodigo.keySet().forEach(c -> { if (!todos.contains(c)) todos.add(c); });
+
+            ErpVerbaRepository.Resultado res = verbas.verbas(todos);
+            LocalDate hoje = LocalDate.now(), em30 = hoje.plusDays(30), desde = inicio.toLocalDateTime().toLocalDate();
+            AcumVerba total = new AcumVerba();
+            Map<Long, AcumVerba> porFornecedor = new LinkedHashMap<>();
+            for (ErpVerbaRepository.Verba v : res.verbas()) {
+                Long princ = grupo.getOrDefault(v.codFornec(), v.codFornec());
+                Fornecedor fo = portalPorPrincipal.get(princ);
+                if (fo == null) continue;
+                total.somar(v, hoje, em30, desde);
+                porFornecedor.computeIfAbsent(fo.getId(), k -> new AcumVerba()).somar(v, hoje, em30, desde);
+            }
+            Map<Long, Fornecedor> porId = new HashMap<>();
+            portalPorPrincipal.values().forEach(fo -> porId.put(fo.getId(), fo));
+            List<Map<String, Object>> linhas = new ArrayList<>();
+            porFornecedor.forEach((id, a) -> {
+                if (a.comSaldo == 0 && a.aApurar == 0) return;
+                Fornecedor fo = porId.get(id);
+                Map<String, Object> l = new LinkedHashMap<>();
+                l.put("fornecedorId", id);
+                l.put("fornecedor", fo.getRazaoSocial());
+                l.put("codErp", fo.getCodFornecedorErp());
+                l.putAll(a.mapa());
+                linhas.add(l);
+            });
+            linhas.sort(Comparator.comparing((Map<String, Object> l) -> (BigDecimal) l.get("saldoAReceber")).reversed());
+            Map<String, Object> r = total.mapa();
+            r.put("fornecedores", linhas);
+            r.put("aplicacoesLidas", res.aplicacoesLidas());
+            if (res.aviso() != null) r.put("aviso", res.aviso());
+            return r;
+        } catch (DataAccessException e) {
+            log.warn("B.I.: falha ao ler verbas de todos os fornecedores: {}", e.getMostSpecificCause().getMessage());
+            avisos.add("Não foi possível consultar as verbas no WinThor.");
+            return null;
+        }
     }
 
     /** Verba do fornecedor (e do grupo dele) no WinThor. */

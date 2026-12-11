@@ -55,12 +55,15 @@ public class ErpVerbaRepository {
     public record Resultado(List<Verba> verbas, boolean aplicacoesLidas, String aviso) { }
 
     public Resultado verbas(Collection<Long> codFornecs) {
-        List<Long> cods = codFornecs.stream().filter(c -> c != null).distinct().limit(200).toList();
+        List<Long> cods = codFornecs.stream().filter(c -> c != null).distinct().toList();
         if (cods.isEmpty()) return new Resultado(List.of(), false, null);
-        String in = cods.stream().map(c -> "?").collect(Collectors.joining(","));
 
-        List<Map<String, Object>> linhas = jdbc.queryForList(
-                "SELECT * FROM PCVERBA WHERE CODFORNEC IN (" + in + ")", cods.toArray());
+        // IN do Oracle aceita no maximo 1000 itens: le em blocos
+        List<Map<String, Object>> linhas = new ArrayList<>();
+        for (List<Long> bloco : blocos(cods)) {
+            linhas.addAll(jdbc.queryForList("SELECT * FROM PCVERBA WHERE CODFORNEC IN (" + marcadores(bloco) + ")",
+                    bloco.toArray()));
+        }
 
         List<Map<String, Object>> validas = new ArrayList<>();
         for (Map<String, Object> m : linhas) {
@@ -68,10 +71,8 @@ public class ErpVerbaRepository {
             if (v(l, "DTCANCEL", "DTCANCELAMENTO", "DTEXCLUSAO") != null) continue;
             validas.add(l);
         }
-        // as mais recentes primeiro, no maximo 900 (limite do IN)
         validas.sort(Comparator.comparing((Map<String, Object> l) -> numero(v(l, "NUMVERBA")),
                 Comparator.nullsLast(Comparator.reverseOrder())));
-        if (validas.size() > 900) validas = validas.subList(0, 900);
 
         // aplicacoes (VLAPLIC; negativo = estorno, que volta para o saldo)
         Map<Long, BigDecimal> aplicado = new HashMap<>();
@@ -80,10 +81,11 @@ public class ErpVerbaRepository {
         List<Long> nums = validas.stream().map(l -> numero(v(l, "NUMVERBA"))).filter(n -> n != null).toList();
         if (!nums.isEmpty()) {
             try {
-                String inV = nums.stream().map(n -> "?").collect(Collectors.joining(","));
-                jdbc.query("SELECT NUMVERBA, NVL(SUM(VLAPLIC),0) VLAPLIC FROM PCAPLICVERBA"
-                                + " WHERE NUMVERBA IN (" + inV + ") GROUP BY NUMVERBA",
-                        rs -> { aplicado.put(rs.getLong("NUMVERBA"), rs.getBigDecimal("VLAPLIC")); }, nums.toArray());
+                for (List<Long> bloco : blocos(nums)) {
+                    jdbc.query("SELECT NUMVERBA, NVL(SUM(VLAPLIC),0) VLAPLIC FROM PCAPLICVERBA"
+                                    + " WHERE NUMVERBA IN (" + marcadores(bloco) + ") GROUP BY NUMVERBA",
+                            rs -> { aplicado.put(rs.getLong("NUMVERBA"), rs.getBigDecimal("VLAPLIC")); }, bloco.toArray());
+                }
                 lidas = true;
             } catch (DataAccessException e) {
                 log.warn("Verbas: aplicacoes (PCAPLICVERBA) nao lidas: {}", e.getMostSpecificCause().getMessage());
@@ -109,7 +111,34 @@ public class ErpVerbaRepository {
         return new Resultado(r, lidas, aviso);
     }
 
+    /**
+     * Grupo de cada codigo (CODFORNECPRINC resolvido): devolve codigo do fornecedor -> codigo principal,
+     * para todos os fornecedores dos grupos dos codigos informados (principal e secundarios).
+     */
+    public Map<Long, Long> grupos(Collection<Long> codigos) {
+        List<Long> cods = codigos.stream().filter(c -> c != null).distinct().toList();
+        Map<Long, Long> r = new HashMap<>();
+        for (List<Long> bloco : blocos(cods)) {
+            jdbc.query("""
+                    SELECT F.CODFORNEC, NVL(F.CODFORNECPRINC, F.CODFORNEC) PRINC FROM PCFORNEC F
+                     WHERE NVL(F.CODFORNECPRINC, F.CODFORNEC) IN
+                           (SELECT NVL(X.CODFORNECPRINC, X.CODFORNEC) FROM PCFORNEC X WHERE X.CODFORNEC IN (""" + marcadores(bloco) + "))",
+                    rs -> { r.put(rs.getLong("CODFORNEC"), rs.getLong("PRINC")); }, bloco.toArray());
+        }
+        return r;
+    }
+
     // ------------------------------------------------------------------ apoio
+
+    private static List<List<Long>> blocos(List<Long> lista) {
+        List<List<Long>> r = new ArrayList<>();
+        for (int i = 0; i < lista.size(); i += 900) r.add(lista.subList(i, Math.min(lista.size(), i + 900)));
+        return r;
+    }
+
+    private static String marcadores(List<Long> bloco) {
+        return bloco.stream().map(c -> "?").collect(Collectors.joining(","));
+    }
 
     private static Map<String, Object> maiusculas(Map<String, Object> m) {
         Map<String, Object> r = new LinkedHashMap<>();
